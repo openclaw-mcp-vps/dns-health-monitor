@@ -1,0 +1,2 @@
+// Intentionally unused in this build.
+// This project uses direct SQL via pg in lib/database.ts per deployment requirement.

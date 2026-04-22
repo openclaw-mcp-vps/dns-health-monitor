@@ -11,7 +11,7 @@ NICHE: monitoring
 PRICE: $$7/mo per 10 domains/mo
 
 ARCHITECTURE SPEC:
-Next.js SaaS with PostgreSQL backend that runs scheduled DNS checks every 15 minutes via cron jobs. Users manage domains through a dashboard, receive email alerts on DNS issues, and pay via Lemon Squeezy for domain slots.
+Next.js SaaS with PostgreSQL backend that runs scheduled DNS checks via cron jobs, stores results, and sends email alerts on failures. Users manage domains through a dashboard with real-time status monitoring and historical data visualization.
 
 PLANNED FILES:
 - app/page.tsx
@@ -19,16 +19,16 @@ PLANNED FILES:
 - app/api/domains/route.ts
 - app/api/dns-check/route.ts
 - app/api/webhooks/lemonsqueezy/route.ts
-- app/api/cron/dns-monitor/route.ts
 - lib/dns-checker.ts
-- lib/email-alerts.ts
+- lib/email-service.ts
 - lib/database.ts
 - components/domain-list.tsx
 - components/dns-status-card.tsx
 - components/pricing-table.tsx
+- scripts/cron-dns-check.ts
 - prisma/schema.prisma
 
-DEPENDENCIES: next, tailwindcss, @prisma/client, prisma, @lemonsqueezy/lemonsqueezy.js, dns2, nodemailer, @vercel/cron, zod, @clerk/nextjs, recharts, lucide-react
+DEPENDENCIES: next, tailwindcss, prisma, @prisma/client, postgres, dns2, nodemailer, @lemonsqueezy/lemonsqueezy.js, zod, recharts, lucide-react, next-auth, bcryptjs
 
 REQUIREMENTS:
 - Next.js 15 with App Router (app/ directory)
@@ -36,7 +36,7 @@ REQUIREMENTS:
 - Tailwind CSS v4
 - shadcn/ui components (npx shadcn@latest init, then add needed components)
 - Dark theme ONLY — background #0d1117, no light mode
-- Lemon Squeezy checkout overlay for payments
+- Stripe Payment Link for payments (hosted checkout — use the URL directly as the Buy button href)
 - Landing page that converts: hero, problem, solution, pricing, FAQ
 - The actual tool/feature behind a paywall (cookie-based access after purchase)
 - Mobile responsive
@@ -56,9 +56,13 @@ REQUIREMENTS:
   to package.json dependencies and re-run npm install + npm run build until it passes.
 
 ENVIRONMENT VARIABLES (create .env.example):
-- NEXT_PUBLIC_LEMON_SQUEEZY_STORE_ID
-- NEXT_PUBLIC_LEMON_SQUEEZY_PRODUCT_ID
-- LEMON_SQUEEZY_WEBHOOK_SECRET
+- NEXT_PUBLIC_STRIPE_PAYMENT_LINK  (full URL, e.g. https://buy.stripe.com/test_XXX)
+- NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY  (pk_test_... or pk_live_...)
+- STRIPE_WEBHOOK_SECRET  (set when webhook is wired)
+
+BUY BUTTON RULE: the Buy button's href MUST be `process.env.NEXT_PUBLIC_STRIPE_PAYMENT_LINK`
+used as-is — do NOT construct URLs from a product ID, do NOT prepend any base URL,
+do NOT wrap it in an embed iframe. The link opens Stripe's hosted checkout directly.
 
 After creating all files:
 1. Run: npm install

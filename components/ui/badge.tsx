@@ -1,27 +1,23 @@
-import * as React from "react";
-
+import { cva, type VariantProps } from "class-variance-authority";
+import type { HTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
-type BadgeProps = React.HTMLAttributes<HTMLSpanElement> & {
-  tone?: "ok" | "warn" | "error" | "neutral";
-};
+const badgeVariants = cva("inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold", {
+  variants: {
+    variant: {
+      healthy: "bg-[#1a3d2b] text-[#7ee787]",
+      degraded: "bg-[#3d341a] text-[#f2cc60]",
+      failed: "bg-[#3d1d1a] text-[#ff7b72]",
+      neutral: "bg-[#1f2937] text-[#8b949e]"
+    }
+  },
+  defaultVariants: {
+    variant: "neutral"
+  }
+});
 
-const toneStyles: Record<NonNullable<BadgeProps["tone"]>, string> = {
-  ok: "bg-emerald-500/20 text-emerald-300 border-emerald-500/30",
-  warn: "bg-amber-500/20 text-amber-300 border-amber-500/30",
-  error: "bg-red-500/20 text-red-300 border-red-500/30",
-  neutral: "bg-slate-500/20 text-slate-300 border-slate-500/30"
-};
+export interface BadgeProps extends HTMLAttributes<HTMLSpanElement>, VariantProps<typeof badgeVariants> {}
 
-export function Badge({ className, tone = "neutral", ...props }: BadgeProps) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium",
-        toneStyles[tone],
-        className
-      )}
-      {...props}
-    />
-  );
+export function Badge({ className, variant, ...props }: BadgeProps) {
+  return <span className={cn(badgeVariants({ variant, className }))} {...props} />;
 }

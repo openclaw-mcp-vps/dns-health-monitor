@@ -1,69 +1,65 @@
-import { NextResponse } from "next/server";
 import { z } from "zod";
-
-import { AccessError, requirePaidAccess } from "@/lib/access";
-import { withDb } from "@/lib/database";
-import { runAndPersistDomainCheck } from "@/lib/monitoring";
+import { NextRequest, NextResponse } from "next/server";
+import { requireUserIdFromRequestCookie } from "@/lib/access";
+import { runAndPersistCheck } from "@/lib/check-runner";
+import { getDomainByIdForUser, getUserEmailById, listDomainsForUser } from "@/lib/database";
 
 export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
-  domainId: z.string().min(1)
+  domainId: z.number().int().positive().optional()
 });
 
-function mapAccessError(error: unknown) {
-  if (error instanceof AccessError) {
-    return NextResponse.json({ error: error.message }, { status: error.status });
-  }
-
-  return NextResponse.json({ error: "Unexpected server error." }, { status: 500 });
-}
-
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
-    const access = await requirePaidAccess();
-    const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
+    const userId = await requireUserIdFromRequestCookie(request);
+    const email = await getUserEmailById(userId);
 
-    if (!parsed.success) {
-      return NextResponse.json({ error: "Domain id is required." }, { status: 400 });
+    if (!email) {
+      return NextResponse.json({ error: "User email not found" }, { status: 400 });
     }
 
-    const checkSummary = await withDb(async (pool) => {
-      const domainResult = await pool.query<{
-        id: string;
-        domain: string;
-        alert_email: string;
-      }>(
-        `
-          SELECT id, domain, alert_email
-          FROM domains
-          WHERE id = $1 AND user_id = $2
-          LIMIT 1
-        `,
-        [parsed.data.domainId, access.userId]
-      );
+    const parsed = bodySchema.safeParse(await request.json().catch(() => ({})));
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
+    }
 
-      const domain = domainResult.rows[0];
+    const targets: { id: number; domain: string }[] = [];
 
+    if (parsed.data.domainId) {
+      const domain = await getDomainByIdForUser(userId, parsed.data.domainId);
       if (!domain) {
-        throw new AccessError(404, "Domain not found.");
+        return NextResponse.json({ error: "Domain not found" }, { status: 404 });
       }
-
-      return runAndPersistDomainCheck(pool, {
-        id: domain.id,
-        domain: domain.domain,
-        alertEmail: domain.alert_email
+      targets.push({ id: domain.id, domain: domain.domain });
+    } else {
+      const domains = await listDomainsForUser(userId);
+      domains.forEach((domain) => {
+        targets.push({ id: domain.id, domain: domain.domain });
       });
-    });
+    }
 
-    return NextResponse.json({
-      ok: true,
-      result: checkSummary.result,
-      regressions: checkSummary.regressions,
-      alertSent: checkSummary.alertSent,
-      alertReason: checkSummary.alertReason
-    });
+    if (targets.length === 0) {
+      return NextResponse.json({ error: "No domains found to check" }, { status: 400 });
+    }
+
+    const results = await Promise.all(
+      targets.map((target) =>
+        runAndPersistCheck({
+          domainId: target.id,
+          domain: target.domain,
+          alertEmail: email
+        })
+      )
+    );
+
+    return NextResponse.json({ checked: results.length, results });
   } catch (error) {
-    return mapAccessError(error);
+    if (error instanceof Error && error.message === "UNAUTHORIZED") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    return NextResponse.json({ error: "DNS check failed" }, { status: 500 });
   }
 }
